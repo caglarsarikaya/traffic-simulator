@@ -1,0 +1,9 @@
+{
+  "name": "traffic-simulator",
+  "private": true,
+  "type": "module",
+  "description": "Interactive highway traffic simulator (IDM + MOBIL) for GitHub Pages",
+  "scripts": {
+    "test": "node tools/headless-test.js"
+  }
+}
