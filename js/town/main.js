@@ -1,8 +1,9 @@
-// Ghost Town: entry point. Wires the world, the renderer and the UI modules,
+// Manhattan Lord: entry point. Wires the world, the renderer and the UI modules,
 // and runs the game loop.
 import { World } from './world.js';
 import { Renderer } from './draw.js';
-import { BUILD, TOWN_LEVELS, N, HY, START } from './data.js';
+import { BUILD, TOWN_LEVELS, N } from './data.js';
+import { HOODS, BRIDGES, SITES, HUB } from './nyc.js';
 import { $, fmt, nameOf, toast, modal } from './ui/dom.js';
 import { createHud } from './ui/hud.js';
 import { createBuildBar } from './ui/buildbar.js';
@@ -16,21 +17,32 @@ const MAX_STEPS_PER_FRAME = 30;
 const AUTOSAVE_EVERY = 120; // real seconds
 
 const autosave = () => saveTo(AUTO, game.world);
+// Saves from before the sea (30×30 map) cannot be opened: those players start a new city.
+const hadSave = hasAnySave();
+const startWorld = loadFrom(AUTO);
 
 // Shared state the UI modules read and change through these methods.
 const game = {
-  world: loadFrom(AUTO) || new World(),
+  world: startWorld || new World(),
   renderer: null,
   speed: 1,
   tool: null, // 'road' | 'upgrade' | 'bulldoze' | building type
-  selected: null, // {kind: 'b', id} | {kind: 'road', x, y}
+  selected: null, // {kind: 'b', id} | {kind: 'road', x, y} | {kind: 'hood'|'bridge'|'site', i}
 
   setSpeed(v) {
     this.speed = v;
     this.hud.showSpeed(v);
   },
+  /** Land value colours: on while the 🗺️ button is on or something is being placed. */
+  mapOn: false,
+  updateLandMode() {
+    const d = BUILD[this.tool];
+    this.renderer.landMode = this.mapOn || !!(d && ['shop', 'home', 'power', 'decor'].includes(d.cat));
+    $('landBtn')?.classList.toggle('on', this.mapOn);
+  },
   setTool(t) {
     this.tool = t;
+    this.updateLandMode();
     this.renderer.hover = null;
     $('cv').classList.toggle('building', !!t);
     this.buildbar.showToolHint(t);
@@ -38,7 +50,7 @@ const game = {
   select(sel) {
     this.selected = sel;
     const w = this.world;
-    this.renderer.selected = sel ? (sel.kind === 'b' ? w.buildings.get(sel.id) : { x: sel.x, y: sel.y }) : null;
+    this.renderer.selected = !sel ? null : sel.kind === 'b' ? w.buildings.get(sel.id) : sel.kind === 'hood' ? { hood: sel.i } : sel.kind === 'bridge' ? { bridge: sel.i } : sel.kind === 'site' ? { site: sel.i } : { x: sel.x, y: sel.y };
     this.inspector.render();
   },
   /** Re-render everything that shows money or buildings. */
@@ -54,7 +66,7 @@ const game = {
     this.renderer.particles = [];
     this.buildbar.close();
     this.select(null);
-    this.renderer.centerOn(START.coffee[0] + 0.5, START.coffee[1] + 0.5);
+    this.renderer.fitStartPlot();
     this.refresh();
     autosave();
   },
@@ -63,6 +75,19 @@ const game = {
     this.loadWorld(new World());
   },
 };
+// Keep the bottom of the screen tidy on phones: everything else sits above the build bar,
+// and the goal card steps aside while the player builds or inspects something.
+const bar = document.querySelector('.buildbar');
+const top = $('top');
+const setVar = (name, el) => document.documentElement.style.setProperty(name, `${Math.ceil(el.getBoundingClientRect().height)}px`);
+new ResizeObserver(() => setVar('--bar-h', bar)).observe(bar);
+new ResizeObserver(() => setVar('--top-h', top)).observe(top);
+function updateBusy() {
+  document.body.classList.toggle('busy', !!game.tool || !$('tray').hidden || !$('inspector').hidden);
+}
+const busyWatch = new MutationObserver(updateBusy);
+for (const id of ['tray', 'inspector', 'cv']) busyWatch.observe($(id), { attributes: true, attributeFilter: ['hidden', 'class'] });
+
 const isFirstVisit = !hasAnySave();
 game.renderer = new Renderer($('cv'), game.world);
 game.hud = createHud(game);
@@ -73,18 +98,22 @@ createInput(game, $('cv'));
 // ------------------------------------------------------------------ dialogs
 function showHelp() {
   modal(
-    `<h2>🏜️ Ghost Town</h2>
-    <p>Çölün ortasında, otoyolun kenarında unutulmuş bir kasaba. Tozlu bir toprak yol, kırık camlı dükkânlar ve tek bir kahveci. Senin işin burayı yeniden canlandırmak, hatta bir <b>metropole</b> dönüştürmek.</p>
+    `<h2>🗽 Manhattan Lord</h2>
+    <p><b>1625, Yeni Amsterdam.</b> Hollandalı göçmenler Manhattan adasının güney ucuna, denizle karanın buluştuğu yere ayak bastı. Limanın yanında birkaç patika ve yolcuların uğradığı salaş tek bir han var: Steak &amp; Eggs. Gerisini sen, para kazandıkça kuracaksın.</p>
+    <p>Çağ çağ ilerle: liman kasabası (1790), sanayi şehri (1880), gökdelenler çağı (1930) ve sonunda <b>günümüz Manhattan'ı</b>.</p>
     <h3>Nasıl oynanır?</h3>
     <ul>
       <li>🚗 <b>Arabalar yoldan geçer</b>, bazıları dükkânlara uğrar ve para bırakır.</li>
       <li>🛣️ <b>Yolu yükselt</b>: toprak → asfalt → premium. Hızlı, akıcı yol = daha çok ziyaretçi.</li>
       <li>😤 <b>Trafik sıkışırsa</b> sürücüler sıkılıp gider. Neden kızdıkları solda <b>😠 Şikâyetler</b> kartında yazar; tek dokunuşla çözebilirsin.</li>
-      <li>🏅 <b>Kasaba Puanı</b> = sürücülerin keyfi − çözülmemiş şikâyetler. Puan düşerse kasabaya daha az insan gelir.</li>
+      <li>🏅 <b>Şehir Puanı</b> = sürücülerin keyfi − çözülmemiş şikâyetler. Puan düşerse şehre daha az insan gelir.</li>
       <li>🚦 Kavşaklar aynı anda tek araba geçirir, <b>premium yol</b> kavşağı akıllı yapar. Premium yolda dükkân önünde <b>cep</b> olur, park bekleyenler şeridi kapatmaz.</li>
-      <li>☕ <b>Dükkânları büyüt</b> (Sv. 1 → 3) ve 🏚️ <b>harabeleri restore et</b>. Yeni markalar kasabaya şube açar.</li>
+      <li>🏘️ <b>Mahalle satın al</b>: Financial District'te başlarsın. Kıyıdan içeri doğru Tribeca, SoHo, Village, Midtown… Bir mahalleyi alınca etrafındaki ana yollar açılır ve yeni girişlerden ziyaretçi gelir.</li>
+      <li>🌉 <b>Köprüleri aç</b>: Brooklyn, Williamsburg ve Queens nehrin karşısında; önce köprüyü satın al.</li>
+      <li>🔒 <b>Ünlü yerler</b> kendi yerlerinde kilitli bekler: Wall Street boğası, Empire State, Times Meydanı, Rockefeller, Özgürlük Heykeli… Efsane restoranları açınca işletmesi senin olur. Kilitli bir yere dokun, parayı öde, aç.</li>
+      <li>🏪 <b>Yeni dükkân aç ve büyüt</b> (Sv. 1 → 3). Yeni markalar şehre şube açar.</li>
       <li>⚡ <b>Elektrik kur</b>: elektriksiz dükkânlar gece kapanır ve ucuz satar.</li>
-      <li>⭐ <b>Şöhret</b> = kasabanın çekiciliği × Kasaba Puanı. Yeni seviyeler yeni binaların kilidini açar.</li>
+      <li>⭐ <b>Şöhret</b> = şehrin çekiciliği × Şehir Puanı. Şöhret yeni bir çağı başlatır, her çağ yeni binaların kilidini açar.</li>
     </ul>
     <h3>Kontroller</h3>
     <ul>
@@ -109,7 +138,7 @@ function showMenu() {
       {
         label: '🗑️ Yeni oyun başlat',
         cls: 'red',
-        go: () => modal('<h2>Emin misin?</h2><p>Bu kasaba silinecek ve en baştan başlayacaksın.</p>', [{ label: 'Vazgeç' }, { label: 'Evet, sıfırdan başla', cls: 'red', go: () => game.newGame() }]),
+        go: () => modal('<h2>Emin misin?</h2><p>Bu şehir silinecek ve en baştan başlayacaksın.</p>', [{ label: 'Vazgeç' }, { label: 'Evet, sıfırdan başla', cls: 'red', go: () => game.newGame() }]),
       },
     ]
   );
@@ -122,10 +151,10 @@ function showLevelUp(level) {
     .map((t) => `${BUILD[t].icon} ${nameOf(t)}`);
   const final = level === TOWN_LEVELS.length - 1;
   modal(
-    `<div class="big">${final ? '🗽' : '🎉'}</div><h2 class="center">${L.name}!</h2>
-    <p class="center">${final ? 'Tozlu bir hayalet kasabadan ışıl ışıl bir metropole! Kasaban artık New York kadar canlı.' : 'Kasaba canlanıyor. Haber yayıldı, daha çok insan geliyor.'}</p>
+    `<div class="big">${L.icon}</div><p class="center era">Yeni çağ · ${L.year}</p><h2 class="center">${L.name}${final ? '' : '!'}</h2>
+    <p class="center">${L.story}</p>
     ${unlocked.length ? `<h3>Yeni açılanlar</h3><p>${unlocked.join(' · ')}</p>` : ''}`,
-    [{ label: 'Harika! 🎊' }]
+    [{ label: final ? 'Manhattan Lord benim! 👑' : 'Yeni çağa geç ➜' }]
   );
 }
 
@@ -155,7 +184,7 @@ function handleEvents() {
         break;
       }
       case 'gaveUp':
-        R.emoji(e.x ?? N / 2, e.y ?? HY, '😤');
+        R.emoji(e.x ?? HUB % N, e.y ?? Math.floor(HUB / N), '😤');
         break;
       case 'full': {
         const b = w.buildings.get(e.id);
@@ -166,11 +195,25 @@ function handleEvents() {
         toast(`😠 Yeni şikâyet: ${e.title} · soldaki karta bak`, 3500);
         break;
       case 'solved':
-        toast(`😊 Şikâyet çözüldü: ${e.title} · +🪙${fmt(e.reward)}, Kasaba Puanı ▲`, 3500);
+        toast(`😊 Şikâyet çözüldü: ${e.title} · +🪙${fmt(e.reward)}, Şehir Puanı ▲`, 3500);
         break;
       case 'quest':
         toast(`🎯 Görev tamam: ${e.text} · +🪙${fmt(e.reward)}`, 3500);
         break;
+      case 'noRoad':
+        toast('🚫 Buraya yol yok: ana yola bağlı bir yol çekene kadar kimse gelemez.', 4000);
+        break;
+      case 'land':
+        R.emoji(...HOODS[e.hood].center, '🎉');
+        break;
+      case 'bridge':
+        R.emoji(...BRIDGES[e.bridge].mid, '🎉');
+        break;
+      case 'site': {
+        const b = w.buildings.get(e.id);
+        if (b) R.emoji(b.x + b.size / 2, b.y + b.size / 2, '✨');
+        break;
+      }
       case 'level':
         showLevelUp(e.level);
         game.buildbar.render();
@@ -184,6 +227,16 @@ function handleEvents() {
 }
 
 // --------------------------------------------------------------------- loop
+let drawErrorShown = false;
+function reportDrawError(err) {
+  console.error(err);
+  if (drawErrorShown) return;
+  drawErrorShown = true;
+  toast(`⚠️ Çizim hatası: ${err && err.message ? err.message : err}`, 8000);
+}
+// Mobile browsers can drop the canvas under memory pressure; rebuild it when they do.
+$('cv').addEventListener('contextlost', () => toast('⚠️ Harita tuvali kaybedildi, yeniden kuruluyor', 8000));
+$('cv').addEventListener('contextrestored', () => resize());
 let acc = 0;
 let last = performance.now();
 let hudTimer = 0;
@@ -202,7 +255,12 @@ function frame(ts) {
   coinCooldown -= real;
   handleEvents();
   // Animations follow game speed; when paused they idle slowly.
-  game.renderer.draw(game.speed ? real * Math.max(1, game.speed * 0.7) : real * 0.2);
+  try {
+    game.renderer.draw(game.speed ? real * Math.max(1, game.speed * 0.7) : real * 0.2);
+  } catch (err) {
+    // Never let one bad frame stop the loop (that leaves only the brown backdrop).
+    reportDrawError(err);
+  }
   hudTimer += real;
   if (hudTimer > 0.25) {
     hudTimer = 0;
@@ -224,14 +282,15 @@ window.addEventListener('pagehide', autosave);
 let firstResize = true;
 function resize() {
   const R = game.renderer;
-  const [cx, cy] = firstResize ? [START.coffee[0] + 0.5, START.coffee[1] + 0.5] : R.toWorld(R.W / 2, R.H / 2);
+  const [cx, cy] = R.toWorld(R.W / 2, R.H / 2);
   R.resize();
-  if (firstResize && R.W < 700) R.cam.z = 0.8;
+  if (firstResize) R.fitStartPlot();
+  else R.centerOn(cx, cy);
   firstResize = false;
-  R.centerOn(cx, cy);
 }
 window.addEventListener('resize', resize);
 resize();
 game.hud.update();
 if (isFirstVisit) showHelp();
+else if (!startWorld && hadSave) toast('🌊 Harita büyüdü ve denize kavuştu! Eski şehir yeni haritaya taşınamadığı için kıyıda yeni bir şehir kuruldu.', 6000);
 requestAnimationFrame(frame);

@@ -48,7 +48,7 @@ export function showSaves(game) {
     body.querySelectorAll('[data-load]').forEach((b) =>
       b.addEventListener('click', () => {
         const slot = b.dataset.load;
-        modal('<h2>Kayıt yüklensin mi?</h2><p>Şu anki kasabadaki kaydedilmemiş ilerleme kaybolur.</p>', [
+        modal('<h2>Kayıt yüklensin mi?</h2><p>Şu anki şehirdeki kaydedilmemiş ilerleme kaybolur.</p>', [
           { label: 'Vazgeç', go: reopen },
           {
             label: '📂 Yükle',

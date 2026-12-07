@@ -3,27 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <title>Ghost Town · Terk Edilmiş Kasaba</title>
-  <meta name="description" content="Çölün ortasındaki terk edilmiş bir kasabayı yeniden canlandır: yolları yap, dükkânları restore et, trafiği akıt, metropole dönüştür.">
+  <title>Manhattan Lord</title>
+  <meta name="description" content="1625'te bir patika ve salaş bir handan günümüz Manhattan'ına: yolları yap, binaları dik, elektriği çek, trafiği akıt.">
   <meta name="theme-color" content="#c9955c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏜️</text></svg>">
   <link rel="stylesheet" href="css/town.css">
 </head>
 <body>
-  <canvas id="cv" aria-label="Kasaba haritası"></canvas>
+  <canvas id="cv" aria-label="Şehir haritası"></canvas>
 
+  <!-- top: one docked bar on phones, two floating groups on wider screens -->
+  <div class="top" id="top">
   <!-- top left: money, town level, reputation, power -->
   <div class="hud tl">
     <div class="pill money" title="Para"><span class="coin">🪙</span><b id="money">0</b></div>
-    <div class="pill townlvl" title="Kasaba seviyesi (şöhret)">
-      <div class="row"><span id="townName">Hayalet Kasaba</span><small id="fameTxt"></small></div>
+    <div class="pill townlvl" title="Çağ (şöhret)">
+      <div class="row"><span id="townName">Yeni Amsterdam</span><small id="fameTxt"></small></div>
       <div class="bar"><i id="fameBar"></i></div>
     </div>
-    <div class="pill score" id="score" title="Kasaba Puanı: sürücülerin keyfi eksi çözülmemiş şikâyetler. Puan düştükçe kasabaya daha az insan gelir.">🏅 <b id="scoreVal">60</b><small>Kasaba Puanı</small><span id="scoreTrend"></span></div>
+    <div class="pill score" id="score" title="Şehir Puanı: sürücülerin keyfi eksi çözülmemiş şikâyetler. Puan düştükçe şehre daha az insan gelir.">🏅 <b id="scoreVal">60</b><small>Şehir Puanı</small><span id="scoreTrend"></span></div>
     <div class="mini">
       <div class="pill small" id="rep" title="Sürücülerin keyfi">😊 60%</div>
       <div class="pill small" id="power" title="Elektrik: kullanılan / üretilen">⚡ 0/0</div>
+      <div class="pill small" id="pop" title="Şehirde yaşayanlar">👥 0</div>
+      <button class="pill small" id="landBtn" title="Arazi değeri: yeşil çok kazandırır, sarı orta, kırmızı az">🗺️</button>
       <div class="pill small" id="traffic" title="Yoldaki araba sayısı">🚗 0</div>
     </div>
   </div>
@@ -40,11 +44,12 @@
     </div>
     <button class="round" id="btnMenu" aria-label="Menü">☰</button>
   </div>
+  </div>
 
   <!-- goals -->
   <div class="quests" id="quests">
     <div class="issues" id="issues" hidden></div>
-    <button class="qhead" id="qToggle"><span>🎯 Görev</span><span id="qCount"></span></button>
+    <button class="qhead" id="qToggle"><span>🎯 <span class="qlabel">Görev</span><span class="qtext" id="qText"></span></span><span id="qCount"></span></button>
     <div class="qbody" id="qBody"></div>
   </div>
 
@@ -58,6 +63,7 @@
       <button data-cat="road"><span>🛣️</span>Yol</button>
       <button data-cat="upgrade"><span>⬆️</span>Yükselt</button>
       <button data-cat="shop"><span>☕</span>Dükkân</button>
+      <button data-cat="home"><span>🏢</span>Konut</button>
       <button data-cat="power"><span>⚡</span>Enerji</button>
       <button data-cat="decor"><span>🌳</span>Süs</button>
       <button data-cat="bulldoze"><span>🔨</span>Yık</button>

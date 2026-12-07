@@ -8,7 +8,8 @@
 // Cause keys: 'parking:<shopId>', 'closed:<shopId>', 'junction:<tile>',
 // 'congestion:<tile>', 'entry'.
 
-import { N, HY, ROADS } from './data.js';
+import { N, ROADS, BUILD } from './data.js';
+import { MAIN, HUB } from './nyc.js';
 import { tk, tx, ty } from './roads.js';
 
 export const ISSUE = {
@@ -21,23 +22,37 @@ export const ISSUE = {
 
 export const ISSUE_ICONS = { parking: '🅿️', closed: '🌙', junction: '🚦', congestion: '🐌', entry: '⏳' };
 
-// Congestion is reported per tile; group it into stretches of road so one jam = one issue.
+// Congestion is reported per tile; group it into 5×5 blocks of road so one jam = one issue.
 const STRETCH = 5;
 export function normaliseCause(key) {
   if (!key.startsWith('congestion:')) return key;
   const k = Number(key.slice(11));
-  return `congestion:${Math.floor(tx(k) / STRETCH)},${ty(k)}`;
+  return `congestion:${Math.floor(tx(k) / STRETCH)},${Math.floor(ty(k) / STRETCH)}`;
 }
 
 function stretchTiles(w, ref) {
-  const [bx, y] = ref.split(',').map(Number);
+  const [bx, by] = ref.split(',').map(Number);
   const tiles = [];
-  for (let x = bx * STRETCH; x < Math.min(N, (bx + 1) * STRETCH); x++) if (w.roadAt(x, y)) tiles.push(tk(x, y));
+  for (let y = by * STRETCH; y < Math.min(N, (by + 1) * STRETCH); y++) for (let x = bx * STRETCH; x < Math.min(N, (bx + 1) * STRETCH); x++) if (w.roadAt(x, y)) tiles.push(tk(x, y));
   return tiles;
 }
 
 const avgLevel = (w, tiles) => (tiles.length ? tiles.reduce((s, k) => s + w.roadLevels[k], 0) / tiles.length : 0);
-const highwayLevel = (w) => avgLevel(w, Array.from({ length: N }, (_, x) => tk(x, HY)));
+/** The main road near the gates into town: what a queue at the town limits needs widened. */
+const highway = (w) => {
+  const tiles = [];
+  for (const g of w.gates || []) {
+    const gx = tx(g);
+    const gy = ty(g);
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const k = tk(gx + dx, gy + dy);
+      if (gx + dx >= 0 && gy + dy >= 0 && gx + dx < N && gy + dy < N && MAIN[k] && w.roadLevels[k] && Math.abs(dx) + Math.abs(dy) <= 4 && !tiles.includes(k)) tiles.push(k);
+    }
+  }
+  return tiles;
+};
+const highwayLevel = (w) => avgLevel(w, highway(w));
+const NOT_OWNED_ALT = 'bu yol senin mahallende değil: önce mahalleyi satın al';
 
 /** Snapshot taken when an issue opens, to tell later whether the player fixed it. */
 export function baselineOf(w, type, ref) {
@@ -69,7 +84,7 @@ export function isFixed(w, issue) {
     }
     case 'closed': {
       const b = w.buildings.get(Number(ref));
-      return !b || !!b.powered;
+      return !b || (b.powerNeed > 0 && b.powerRatio >= 0.5);
     }
     case 'junction': {
       const k = Number(ref);
@@ -99,10 +114,13 @@ export function whereIs(w, issue) {
   }
   if (type === 'junction') return { x: tx(Number(ref)), y: ty(Number(ref)) };
   if (type === 'congestion') {
-    const [bx, y] = ref.split(',').map(Number);
-    return { x: Math.min(N - 1, bx * STRETCH + 2), y };
+    const tiles = stretchTiles(w, ref);
+    if (tiles.length) return { x: tx(tiles[0]), y: ty(tiles[0]) };
+    const [bx, by] = ref.split(',').map(Number);
+    return { x: Math.min(N - 1, bx * STRETCH + 2), y: Math.min(N - 1, by * STRETCH + 2) };
   }
-  return { x: 0, y: HY };
+  const g = w.gates?.[0] ?? HUB;
+  return { x: tx(g), y: ty(g) };
 }
 
 /**
@@ -121,25 +139,30 @@ export function describe(w, issue) {
       title: `${name}: otopark dolu`,
       why: `Müşteriler park yeri beklerken şeritte duruyor, arkalarındaki herkes sıkışıyor. (${b ? w.lv(b).slots : '?'} park yeri)`,
       fix: next ? { label: `Seviye ${b.level + 1} yap: ${next.slots} park yeri`, cost: next.cost, run: (ww) => ww.upgradeBuilding(b.id) } : null,
-      alt: [bay < 3 && 'önündeki yolu premium yap: bekleyenler cebe çekilir', b && `${w.def(b).icon} ikinci bir şube aç (harabeyi restore et ya da yeni dükkân kur)`].filter(Boolean).join(' · ya da '),
+      alt: [bay < 3 && 'önündeki yolu premium yap: bekleyenler cebe çekilir', b && `${w.def(b).icon} ikinci bir şube aç`].filter(Boolean).join(' · ya da '),
     };
   }
   if (type === 'closed') {
     const b = w.buildings.get(Number(ref));
-    const needsUpgrade = b && !w.lv(b).power && b.level < 3;
+    const needsUpgrade = b && !b.powerNeed && b.level < 3;
     const next = needsUpgrade && w.def(b).levels[b.level];
-    const spare = w.power.supply - w.power.used;
+    const roofFix = b && !b.roof && !needsUpgrade;
+    const unit = w.money >= BUILD.roofSolar.cost ? 'roofSolar' : 'roofGenerator';
     return {
       icon: ISSUE_ICONS.closed,
       title: `${b ? w.lv(b).name : 'Dükkân'}: gece kapalı`,
       why: needsUpgrade
         ? 'Müşteriler geldi ama dükkân kapalıydı. Bu derme çatma dükkânın elektrik tesisatı yok, karanlıkta kapanıyor.'
-        : 'Müşteriler geldi ama dükkân kapalıydı: elektrik yetmiyor, gece açamıyor.',
-      fix: needsUpgrade ? { label: `Seviye ${b.level + 1} yap: elektrik tesisatı`, cost: next.cost, run: (ww) => ww.upgradeBuilding(b.id) } : null,
-      tray: needsUpgrade && spare >= next.power ? null : 'power',
+        : `Müşteriler geldi ama dükkân kapalıydı: elektrik yetmiyor (⚡${b ? Math.round(b.gotPower) : 0}/${b ? b.powerNeed : '?'} kW), gece açamıyor.`,
+      fix: needsUpgrade
+        ? { label: `Seviye ${b.level + 1} yap: elektrik tesisatı`, cost: next.cost, run: (ww) => ww.upgradeBuilding(b.id) }
+        : roofFix
+          ? { label: `Çatıya ${BUILD[unit].name.toLowerCase()} kur`, cost: BUILD[unit].cost, run: (ww) => ww.installRoof(b.id, unit) }
+          : null,
+      tray: needsUpgrade || roofFix ? null : 'power',
       alt: needsUpgrade
-        ? `sonra ⚡${next.power} kW elektrik gerekir (boşta ${Math.max(0, spare)} kW)`
-        : `Santral kur (kasabada ⚡${w.power.used}/${w.power.supply} kW kullanılıyor)`,
+        ? `sonra ⚡${next.power} kW elektrik gerekir: çatısına jeneratör ya da güneş paneli kur`
+        : 'Büyük binalara çatı yetmez: santral kur ve elektrik hattıyla bağla',
     };
   }
   if (type === 'junction') {
@@ -150,28 +173,29 @@ export function describe(w, issue) {
       icon: ISSUE_ICONS.junction,
       title: 'Kavşak tıkanıyor',
       why: 'Bu kavşaktan aynı anda tek araba geçebiliyor, diğerleri sıra bekliyor.',
-      fix: { label: 'Akıllı kavşak yap (premium yol: arabalar beklemeden geçer)', cost, run: (ww) => upgradeTiles(ww, [k], 3) },
-      alt: 'ya da yan yolu kaldır',
+      fix: w.canEditRoad(tx(k), ty(k)) ? { label: 'Akıllı kavşak yap (premium yol: arabalar beklemeden geçer)', cost, run: (ww) => upgradeTiles(ww, [k], 3) } : null,
+      alt: w.canEditRoad(tx(k), ty(k)) ? 'ya da yan yolu kaldır' : NOT_OWNED_ALT,
     };
   }
   if (type === 'congestion') {
     const tiles = stretchTiles(w, ref);
-    const todo = tiles.filter((k) => w.roadLevels[k] < 3);
+    const owned = tiles.filter((k) => w.canEditRoad(tx(k), ty(k)));
+    const todo = owned.filter((k) => w.roadLevels[k] < 3);
     const cost = todo.reduce((s, k) => s + ROADS[w.roadLevels[k] + 1].cost, 0);
     return {
       icon: ISSUE_ICONS.congestion,
       title: 'Yol kapasitesi yetmiyor',
       why: 'Bu yolda araba çok, yol onları yeterince hızlı taşıyamıyor.',
       fix: todo.length ? { label: `${todo.length} kare yolu bir seviye yükselt`, cost, run: (ww) => upgradeTiles(ww, todo) } : null,
-      alt: todo.length ? '' : 'yol zaten en iyi seviyede: yakındaki dükkânların otoparklarını büyüt',
+      alt: todo.length ? '' : !owned.length ? NOT_OWNED_ALT : 'yol zaten en iyi seviyede: yakındaki dükkânların otoparklarını büyüt',
     };
   }
-  const todo = Array.from({ length: N }, (_, x) => tk(x, HY)).filter((k) => w.roadLevels[k] < 3);
+  const todo = highway(w).filter((k) => w.roadLevels[k] < 3);
   return {
     icon: ISSUE_ICONS.entry,
-    title: 'Kasaba girişinde kuyruk',
-    why: 'Gelenler kasabaya giremiyor: ana yol bu kadar arabayı taşıyamıyor.',
-    fix: todo.length ? { label: 'Ana yolu bir seviye yükselt', cost: todo.reduce((s, k) => s + ROADS[w.roadLevels[k] + 1].cost, 0), run: (ww) => upgradeTiles(ww, todo) } : null,
+    title: 'Şehir girişinde kuyruk',
+    why: 'Gelenler şehre giremiyor: girişlerdeki ana yol bu kadar arabayı taşıyamıyor.',
+    fix: todo.length ? { label: 'Girişlerdeki ana yolu bir seviye yükselt', cost: todo.reduce((s, k) => s + ROADS[w.roadLevels[k] + 1].cost, 0), run: (ww) => upgradeTiles(ww, todo) } : null,
     alt: todo.length ? '' : 'yoldaki otopark ve kavşak sorunlarını çöz',
   };
 }

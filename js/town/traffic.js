@@ -7,11 +7,10 @@
 // scripted. The world decides who comes and where they shop; this module only
 // moves them.
 
-import { N, HY, CAR_LEN, ROADS, TRAFFIC as T } from './data.js';
+import { CAR_LEN, ROADS, TRAFFIC as T } from './data.js';
 import { NN, tk, tx, ty } from './roads.js';
 
 const COLORS = ['#e74c3c', '#3498db', '#f1c40f', '#ecf0f1', '#2ecc71', '#9b59b6', '#e67e22', '#1abc9c', '#34495e', '#c0392b'];
-const ENTRIES = [tk(0, HY), tk(N - 1, HY)];
 
 /**
  * @typedef {object} Car
@@ -50,13 +49,16 @@ export class Traffic {
     this.cars = [];
     this.locks = new Map(); // junction tile → car id
     this.nextId = 1;
-    this.arrivalAcc = [0, 0];
-    this.entryQueue = [0, 0];
+    this.arrivalAcc = 0;
+    /** Travellers waiting to drive in, per gate tile. */
+    this.entryQueue = new Map();
   }
 
   /** Cars waiting at the town limits. */
   get waiting() {
-    return this.entryQueue[0] + this.entryQueue[1];
+    let n = 0;
+    for (const v of this.entryQueue.values()) n += v;
+    return n;
   }
 
   speedAt(k) {
@@ -76,17 +78,35 @@ export class Traffic {
   }
 
   // ------------------------------------------------------------- entering
-  /** Try to put one waiting traveller on the road at entry `side`. */
-  spawn(side) {
+  /**
+   * Where a traveller leaves town: usually a gate near `at` (people don't
+   * cross all of Manhattan for nothing), sometimes anywhere. Never back out
+   * through `not` if there is another way.
+   */
+  pickExit(at, not = null) {
     const w = this.w;
-    const from = ENTRIES[side];
-    const to = ENTRIES[1 - side];
-    const through = w.roads.route(from, to);
-    if (!through || through.length < 2) return false;
-    const key = through[0] * NN + through[1];
-    for (const c of this.cars) if (this.segKey(c) === key && c.s < 0.5) return false;
-    const shop = w.pickShop();
-    let path = through;
+    const gates = w.gates.filter((g) => g !== not);
+    if (!gates.length) return not;
+    const d = w.roads.dist(at);
+    const weights = gates.map((g) => (d[g] >= 0 ? 1 / (1 + (d[g] / 8) ** 2) : 0));
+    let r = w.r() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < gates.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return gates[i];
+    }
+    return gates[Math.floor(w.r() * gates.length)];
+  }
+
+  /** Try to put one waiting traveller on the road at gate tile `from`. */
+  spawn(from) {
+    const w = this.w;
+    const to = this.pickExit(from, from);
+    const through = to === from ? null : w.roads.route(from, to);
+    if (!(through && through.length >= 2) && this.anyNext(from) == null) return false;
+    // Room at the gate: nobody just setting off from it in any direction.
+    for (const c of this.cars) if (c.path[c.i] === from && c.s < 0.5) return false;
+    const shop = w.pickShop(from);
+    let path = through && through.length >= 2 ? through : null;
     let target = null;
     if (shop) {
       const p = w.roads.route(from, shop.entry);
@@ -95,6 +115,9 @@ export class Traffic {
         target = shop.id;
       }
     }
+    if (!path) return true; // a dead end with nothing to visit: they turn back at once
+    // Half the through traffic takes the ring roads around town instead of our streets.
+    if (!target && w.r() < 0.5) return true;
     this.newCar({ path, v: this.speedAt(from) * 0.8, target, exitTo: to, color: COLORS[Math.floor(w.r() * COLORS.length)] });
     w.stats.day.visitors++;
     return true;
@@ -103,7 +126,10 @@ export class Traffic {
   /** A shopper is done: back onto the road towards their exit, if there's a gap. */
   enterFromShop(b, p) {
     const w = this.w;
-    const path = w.roads.route(b.entry, p.exitTo) || (w.roads.levels[ENTRIES[0]] ? w.roads.route(b.entry, ENTRIES[0]) : null);
+    // Leave by a gate near the shop (or the one planned, if it is still open and close).
+    let exit = p.exitTo;
+    if (!w.roads.levels[exit] || !w.gates.includes(exit) || w.r() < 0.7) exit = w.gates.length ? this.pickExit(b.entry) : null;
+    const path = exit == null ? null : w.roads.route(b.entry, exit);
     if (!path) return true; // nowhere to drive: they simply go home
     const e = b.entry;
     for (const c of this.cars) {
@@ -111,7 +137,7 @@ export class Traffic {
       const n = c.path[c.i + 1];
       if ((n === e && c.s > 0.72) || (a === e && c.s < 0.22)) return false;
     }
-    this.newCar({ path: [tk(b.x, b.y), ...path], s: 0.4, v: 0.3, exitTo: p.exitTo, color: p.color, frus: p.frus * 0.5, visited: true });
+    this.newCar({ path: [tk(b.x, b.y), ...path], s: 0.4, v: 0.3, exitTo: exit, color: p.color, frus: p.frus * 0.5, visited: true });
     return true;
   }
 
@@ -157,20 +183,32 @@ export class Traffic {
     for (const c of this.cars) this.place(c);
   }
 
-  // Poisson arrivals at both ends of the main road.
+  /** A road tile next to k (for a car that turns into town at a dead end). */
+  anyNext(k) {
+    const x = tx(k);
+    const y = ty(k);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.w.roads.at(x + dx, y + dy)) return tk(x + dx, y + dy);
+    return null;
+  }
+
+  // Poisson arrivals, spread over the gates into town.
   arrive(dt) {
     const w = this.w;
-    const rate = w.arrivalRate();
-    for (let side = 0; side < 2; side++) {
-      this.arrivalAcc[side] += rate * dt;
-      while (this.arrivalAcc[side] >= 1) {
-        this.arrivalAcc[side] -= 1 + (w.r() - 0.5) * 0.8;
-        this.entryQueue[side]++;
-      }
-      if (this.entryQueue[side] > 0 && this.spawn(side)) this.entryQueue[side]--;
+    const gates = w.gates;
+    // Gates that closed (the road beyond was bought) lose their queue.
+    for (const k of this.entryQueue.keys()) if (!gates.includes(k)) this.entryQueue.delete(k);
+    if (!gates.length) return;
+    this.arrivalAcc += w.arrivalRate() * dt;
+    while (this.arrivalAcc >= 1) {
+      this.arrivalAcc -= 1 + (w.r() - 0.5) * 0.8;
+      const g = gates[Math.floor(w.r() * gates.length)];
+      this.entryQueue.set(g, (this.entryQueue.get(g) || 0) + 1);
+    }
+    for (const [g, n] of this.entryQueue) {
+      if (n > 0 && this.spawn(g)) this.entryQueue.set(g, n - 1);
       // Nobody waits forever at the town limits.
-      if (this.entryQueue[side] > T.entryQueueMax) {
-        this.entryQueue[side]--;
+      if (this.entryQueue.get(g) > T.entryQueueMax) {
+        this.entryQueue.set(g, this.entryQueue.get(g) - 1);
         w.rep = Math.max(0, w.rep - 0.15);
         w.complain('entry', 3);
       }

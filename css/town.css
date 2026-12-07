@@ -1,4 +1,4 @@
-/* Ghost Town: a bright, rounded, friendly HUD over a full-screen map. */
+/* Manhattan Lord: a bright, rounded, friendly HUD over a full-screen map. */
 :root {
   --panel: rgba(244, 249, 255, 0.94);
   --panel-2: #e3eefa;
@@ -19,7 +19,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c9955c; ove
 body { user-select: none; -webkit-user-select: none; touch-action: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
-#cv { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; cursor: grab; }
+#cv { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; cursor: grab; touch-action: none; }
 #cv.building { cursor: crosshair; }
 
 .hud { position: fixed; z-index: 10; display: flex; gap: 8px; align-items: flex-start; }
@@ -31,6 +31,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 2px solid rgba(255, 255, 255, 0.9);
 }
 .pill.small { padding: 4px 10px; font-size: 0.8rem; }
+button.pill { cursor: pointer; border: 0; font: inherit; }
+button.pill.on { background: #2e7d32; color: #fff; }
 .money { font-size: 1.25rem; padding: 6px 16px 6px 10px; }
 .money b { font-variant-numeric: tabular-nums; color: #1b7f3b; }
 .money .coin { font-size: 1.3rem; }
@@ -89,7 +91,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .item .nm { font-size: 0.75rem; font-weight: 700; line-height: 1.15; min-height: 2.3em; display: flex; align-items: center; }
 .item .pr { font-size: 0.78rem; font-weight: 800; color: #1b7f3b; }
 .item.on { border-color: var(--blue); background: #dff0ff; }
-.item.locked { opacity: 0.5; }
+.item.locked { background: #ece6dc; }
+.item.locked > * { opacity: 0.55; } /* the card itself stays opaque, so the map doesn't show through */
 .item.locked .pr { color: var(--muted); font-weight: 600; font-size: 0.68rem; }
 .item.poor .pr { color: var(--red); }
 
@@ -119,7 +122,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .next { background: var(--panel-2); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .next .t { font-weight: 700; }
 
-.hint { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: 150px; background: rgba(29, 43, 58, 0.85); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
+.hint { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--bar-h, 80px) + 14px); background: rgba(29, 43, 58, 0.85); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
 .toast { position: fixed; z-index: 20; left: 50%; top: 70px; transform: translateX(-50%); background: var(--panel); border: 2px solid #fff; box-shadow: var(--shadow); padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 0.9rem; max-width: calc(100vw - 20px); text-align: center; }
 
 dialog { border: none; border-radius: 20px; padding: 0; max-width: 460px; width: calc(100% - 24px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); background: var(--panel); color: var(--ink); }
@@ -131,23 +134,93 @@ dialog::backdrop { background: rgba(20, 30, 50, 0.45); backdrop-filter: blur(3px
 .mbody .big { font-size: 3rem; text-align: center; }
 .mbody .acts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 
+.top { display: contents; }
+.qtext { display: none; }
+
+/* ------------------------------------------------------------------ phones
+   Small screen: one docked bar on top, one docked bar at the bottom, and
+   compact panels in between. Everything else is map. */
 @media (max-width: 700px) {
-  .tr { max-width: 50vw; }
-  .speeds button { min-width: 32px; height: 30px; font-size: 0.8rem; }
-  .round { width: 34px; height: 34px; }
-  .townlvl { min-width: 150px; }
-  .money { font-size: 1.05rem; }
-  .quests { top: auto; bottom: 150px; width: 200px; }
-  .quests .qbody { font-size: 0.78rem; }
-  .quests { width: 230px; }
-  .issues { max-height: 34vh; }
-  .icard .iw { display: none; }
+  .top {
+    position: fixed; z-index: 10; top: 0; left: 0; right: 0;
+    display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 4px 8px; align-items: center;
+    /* money spans two columns so a big balance doesn't push the second row apart */
+    grid-template-areas: 'money money lvl lvl menu' 'score mini mini clock speeds';
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+    background: var(--panel); box-shadow: 0 2px 10px rgba(20, 30, 50, 0.18); border-bottom: 1px solid #fff;
+  }
+  .top .hud { display: contents; }
+  .top .pill { background: none; box-shadow: none; border: none; padding: 0; }
+  .money { grid-area: money; font-size: 1rem; gap: 4px; }
+  .money .coin { font-size: 1rem; }
+  .townlvl { grid-area: lvl; min-width: 0; border-radius: 0; gap: 3px; }
+  .townlvl .row { font-size: 0.78rem; gap: 6px; }
+  .townlvl .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .townlvl small { font-size: 0.68rem; white-space: nowrap; }
+  .bar { height: 5px; }
+  .round { grid-area: menu; justify-self: end; width: 30px; height: 30px; font-size: 0.95rem; box-shadow: none; border: 1px solid #d6e2ee; }
+  .score { grid-area: score; font-size: 0.78rem; gap: 2px; }
+  .score b { font-size: 0.85rem; }
   .score small { display: none; }
-  .inspector { left: 8px; right: 8px; width: auto; top: auto; bottom: 88px; max-height: 50vh; }
-  .cats button { min-width: 46px; padding: 3px 6px; font-size: 0.64rem; }
-  .cats button span { font-size: 1.15rem; }
-  .item { width: 96px; }
-  .hint { bottom: 165px; font-size: 0.75rem; }
+  .mini { grid-area: mini; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
+  .pill.small { font-size: 0.72rem; gap: 2px; }
+  .pill.warn { color: #b3261e; background: none; }
+  /* Room is tight: drop the unit and the car count (the cars are on the map anyway). */
+  .unit, #traffic { display: none; }
+  .clock { grid-area: clock; font-size: 0.72rem; gap: 2px; }
+  .speeds { grid-area: speeds; justify-self: end; box-shadow: none; border: 1px solid #d6e2ee; padding: 1px; }
+  .speeds button { min-width: 26px; height: 24px; font-size: 0.7rem; padding: 0 4px; }
+  /* Only pause and the current speed; tapping the current speed steps to the next. */
+  .speeds button:not(.on):not([data-speed='0']) { display: none; }
+  .speeds:has([data-speed='0'].on) [data-speed='1'] { display: block; }
+
+  /* goal: one line above the bottom bar, tap to open */
+  .quests { top: auto; bottom: calc(var(--bar-h, 60px) + 8px); left: 8px; width: auto; max-width: calc(100vw - 16px); border-radius: 12px; border: 1px solid #fff; }
+  .qhead { padding: 4px 10px; font-size: 0.74rem; gap: 8px; align-items: center; }
+  .qhead > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qlabel { display: none; }
+  .qtext { display: inline; margin-left: 4px; }
+  .quests .qbody { font-size: 0.74rem; padding: 4px 10px 6px; }
+  .quests:not(.open) .qbody { display: none; }
+  .issues { max-height: 34vh; }
+  .quests .ihead { padding: 4px 10px; font-size: 0.74rem; }
+  .icard { padding: 6px 10px; font-size: 0.74rem; }
+  .icard .iw { display: none; }
+  /* While building or inspecting, the bottom of the screen belongs to the tray, hint and panel. */
+  body.busy .quests { display: none; }
+
+  /* bottom bar, docked */
+  .buildbar { left: 0; right: 0; bottom: 0; transform: none; width: 100%; gap: 6px; }
+  .cats {
+    width: 100%; justify-content: space-around; border-radius: 14px 14px 0 0; border: none; border-top: 1px solid #fff;
+    padding: 4px 4px max(4px, env(safe-area-inset-bottom)); box-shadow: 0 -2px 10px rgba(20, 30, 50, 0.18); gap: 0;
+  }
+  .cats button { flex: 1; min-width: 0; padding: 3px 2px; font-size: 0.6rem; border-radius: 10px; }
+  .cats button span { font-size: 1.05rem; line-height: 1.15; }
+  .tray { padding: 0 8px 2px; gap: 6px; width: 100%; }
+  .item { width: 78px; padding: 5px 4px; border-radius: 12px; gap: 1px; border-width: 1px; }
+  .item .ic { font-size: 1.25rem; }
+  .item .nm { font-size: 0.64rem; min-height: 2.2em; }
+  .item .pr { font-size: 0.68rem; }
+  .item.locked .pr { font-size: 0.6rem; }
+  .tray .item .ex { font-size: 0.58rem; }
+
+  /* inspector: a compact sheet above the bottom bar */
+  .inspector { left: 6px; right: 6px; width: auto; top: auto; bottom: calc(var(--bar-h, 60px) + 6px); max-height: 45vh; border-radius: 14px; border-width: 1px; }
+  .inspector .ihead { padding: 6px 10px; gap: 8px; }
+  .inspector .ihead .ic { font-size: 1.3rem; }
+  .inspector .ihead h3 { font-size: 0.88rem; }
+  .inspector .ihead .x { width: 24px; height: 24px; }
+  .inspector .ibody { padding: 8px 10px 10px; font-size: 0.76rem; gap: 6px; }
+  .stats { gap: 4px; }
+  .stats div { padding: 3px 7px; }
+  .stats small { font-size: 0.62rem; }
+  .status { padding: 4px 8px; font-size: 0.72rem; }
+  .btn { padding: 7px 10px; border-radius: 10px; font-size: 0.78rem; }
+  .next { padding: 6px; gap: 4px; }
+
+  .hint { font-size: 0.7rem; padding: 4px 12px; bottom: calc(var(--bar-h, 60px) + 8px); max-width: calc(100vw - 20px); white-space: normal; text-align: center; }
+  .toast { top: calc(var(--top-h, 70px) + 8px); font-size: 0.76rem; padding: 6px 12px; }
 }
 .item .ex { font-size: 0.66rem; color: var(--muted); }
 .center { text-align: center; }
@@ -162,3 +235,5 @@ dialog::backdrop { background: rgba(20, 30, 50, 0.45); backdrop-filter: blur(3px
 .file-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .file-btn { cursor: pointer; }
 .desc { color: var(--muted); }
+
+dialog .era { margin: 0; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: #8a6d3b; font-weight: 700; }

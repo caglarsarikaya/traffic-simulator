@@ -20,7 +20,7 @@ export function createHud(game) {
 
     const cur = TOWN_LEVELS[w.level];
     const next = TOWN_LEVELS[w.level + 1];
-    $('townName').textContent = `🏜️ ${cur.name}`;
+    $('townName').textContent = `${cur.icon} ${cur.name} · ${cur.year}`;
     $('fameTxt').textContent = next ? `${Math.floor(w.fame)} / ${next.fame} ⭐` : `${Math.floor(w.fame)} ⭐`;
     $('fameBar').style.width = `${next ? Math.min(100, Math.max(0, ((w.fame - cur.fame) / (next.fame - cur.fame)) * 100)) : 100}%`;
 
@@ -33,8 +33,9 @@ export function createHud(game) {
     const rep = Math.round(w.rep);
     $('rep').textContent = `${rep >= 70 ? '😄' : rep >= 50 ? '🙂' : rep >= 30 ? '😐' : '😠'} ${rep}%`;
     $('rep').classList.toggle('warn', rep < 35);
-    $('power').textContent = `⚡ ${w.power.used}/${w.power.supply} kW`;
+    $('power').innerHTML = `⚡ ${w.power.used}/${w.power.supply}<span class="unit"> kW</span>`;
     $('power').classList.toggle('warn', w.power.demand > w.power.supply);
+    $('pop').textContent = `👥 ${fmt(w.population())}`;
     $('traffic').textContent = `🚗 ${w.cars.length}${w.queue > 3 ? ` · ⏳${w.queue}` : ''}`;
     $('traffic').classList.toggle('warn', w.queue > 6);
 
@@ -48,7 +49,8 @@ export function createHud(game) {
 
     const q = QUESTS[w.questIdx];
     $('qCount').textContent = `${w.questIdx}/${QUESTS.length}`;
-    $('qBody').innerHTML = q ? `${q.text}<div class="reward">Ödül: 🪙 ${fmt(q.reward)}</div>` : '🏆 Tüm görevler tamam! Kasaban artık bir efsane.';
+    $('qText').textContent = q ? q.text : 'Tüm görevler tamam!';
+    $('qBody').innerHTML = q ? `${q.text}<div class="reward">Ödül: 🪙 ${fmt(q.reward)}</div>` : '🏆 Tüm görevler tamam! Sen artık Manhattan Lord\'sun.';
   }
 
   // Complaint cards. Only re-rendered when their text changes, so taps are not lost.
@@ -99,8 +101,23 @@ export function createHud(game) {
     game.refresh();
   });
 
-  $('qToggle').addEventListener('click', () => $('quests').classList.toggle('collapsed'));
-  document.querySelectorAll('.speeds button').forEach((b) => b.addEventListener('click', () => game.setSpeed(Number(b.dataset.speed))));
+  // Desktop: the goal card starts open and collapses. Phones: it starts as one line and opens.
+  $('landBtn').addEventListener('click', () => {
+    game.mapOn = !game.mapOn;
+    game.updateLandMode();
+    if (game.mapOn) toast('🗺️ Arazi değeri: 🟩 çok kazandırır · 🟨 orta · 🟥 az');
+  });
+  $('qToggle').addEventListener('click', () => {
+    $('quests').classList.toggle('collapsed');
+    $('quests').classList.toggle('open');
+  });
+  // Tapping the speed that is already on steps to the next one (phones only show that one).
+  document.querySelectorAll('.speeds button').forEach((b) =>
+    b.addEventListener('click', () => {
+      const v = Number(b.dataset.speed);
+      game.setSpeed(v > 0 && v === game.speed ? (v % 4) + 1 : v);
+    })
+  );
 
   return {
     update,

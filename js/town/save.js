@@ -83,7 +83,7 @@ export function exportFile(world) {
   const blob = new Blob([JSON.stringify({ kind: FILE_KIND, meta: metaOf(world), data: world.save() })], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `ghost-town-gun${world.day}.json`;
+  a.download = `manhattan-lord-gun${world.day}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -96,7 +96,7 @@ export async function importFile(file) {
   } catch {
     throw new Error('Bu dosya okunamadı');
   }
-  if (s?.kind !== FILE_KIND || !s.data) throw new Error('Bu bir Ghost Town kayıt dosyası değil');
+  if (s?.kind !== FILE_KIND || !s.data) throw new Error('Bu bir Manhattan Lord kayıt dosyası değil');
   try {
     return new World(s.data);
   } catch {
