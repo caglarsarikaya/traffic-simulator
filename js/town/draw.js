@@ -67,14 +67,21 @@ export class Renderer {
   }
 
   zoomAt(sx, sy, f) {
+    if (!Number.isFinite(f) || f <= 0) return;
     const [wx, wy] = this.toWorld(sx, sy);
     this.cam.z = Math.max(0.35, Math.min(3, this.cam.z * f));
     const [nx, ny] = this.P(wx, wy);
     this.cam.x += sx - nx;
     this.cam.y += sy - ny;
+    this.clampCam();
   }
 
   clampCam() {
+    // Recover from a broken camera instead of drawing an empty backdrop forever.
+    if (![this.cam.x, this.cam.y, this.cam.z].every(Number.isFinite)) {
+      this.cam.z = Number.isFinite(this.cam.z) && this.cam.z > 0 ? this.cam.z : 1;
+      this.centerOn(N / 2, N / 2);
+    }
     const [cx, cy] = this.toWorld(this.W / 2, this.H / 2);
     const m = 2;
     const kx = Math.max(-m, Math.min(N + m, cx));

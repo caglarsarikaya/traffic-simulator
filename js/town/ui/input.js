@@ -69,7 +69,7 @@ export function createInput(game, canvas) {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y), z: R.cam.z, moved: true };
+      drag = { pinch: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: R.cam.z, moved: true };
       return;
     }
     painted = new Set();
@@ -85,9 +85,10 @@ export function createInput(game, canvas) {
       R.hover = t ? { ...t, type: BUILD[game.tool] ? game.tool : null, ok: previewOk(t) } : null;
     }
     if (!drag) return;
-    if (drag.pinch && pointers.size === 2) {
+    if (drag.pinch) {
+      if (pointers.size !== 2) return;
       const [a, b] = [...pointers.values()];
-      const f = (drag.z * Math.hypot(a.x - b.x, a.y - b.y)) / drag.pinch / R.cam.z;
+      const f = (drag.z * Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))) / drag.pinch / R.cam.z;
       R.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, f);
       return;
     }
@@ -107,6 +108,11 @@ export function createInput(game, canvas) {
     if (!drag) return;
     if (!drag.moved && !drag.pinch && !drag.painting) tap(e.clientX, e.clientY);
     if (pointers.size === 0) drag = null;
+    else if (drag.pinch && pointers.size === 1) {
+      // One finger lifted after a pinch: keep panning from the remaining finger.
+      const [p] = [...pointers.values()];
+      drag = { x: p.x, y: p.y, cx: R.cam.x, cy: R.cam.y, moved: true, painting: false };
+    }
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
