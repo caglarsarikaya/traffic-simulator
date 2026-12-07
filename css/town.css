@@ -51,7 +51,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .round { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #fff; background: var(--panel); box-shadow: var(--shadow); font-size: 1.1rem; }
 
 /* goals */
-.quests { position: fixed; z-index: 9; left: max(10px, env(safe-area-inset-left)); top: 150px; width: 250px; background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); border: 2px solid #fff; overflow: hidden; }
+.quests { position: fixed; z-index: 9; left: max(10px, env(safe-area-inset-left)); top: 200px; width: 250px; background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); border: 2px solid #fff; overflow: hidden; }
 .qhead { width: 100%; display: flex; justify-content: space-between; border: none; background: linear-gradient(#5fd17f, var(--green-d)); color: #fff; font-weight: 800; padding: 6px 12px; }
 .qbody { padding: 8px 12px 10px; font-size: 0.85rem; line-height: 1.35; }
 .qbody .reward { color: #1b7f3b; font-weight: 700; margin-top: 4px; font-size: 0.8rem; }
