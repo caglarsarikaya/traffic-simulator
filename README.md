@@ -39,6 +39,10 @@ It runs entirely in the browser with plain HTML, CSS and JavaScript. There's no 
 
 With the default parameters, lane capacity comes out at about 2,100 veh/h and queue discharge at about 1,900–2,000 veh/h. This is a teaching and exploration tool, not a calibrated design method.
 
+## 🏜️ Ghost Town: the game
+
+Open `index.html` (the site root). It's an isometric city builder about reviving an abandoned desert town. Traffic flows on the roads, visitors stop at your shops, and the money pays for better roads, bigger shops and power plants. The goal is to grow from *Hayalet Kasaba* (ghost town) to *Metropol*. The code is in `js/town/`.
+
 ## Development
 
 ```bash
@@ -48,6 +52,7 @@ python3 -m http.server 8000      # then open http://localhost:8000
 # headless checks of the model (Node 18+)
 node tools/headless-test.js                 # a few built-in scenarios
 node tools/presets-test.js 900              # every preset, 2 seeds
+node tools/town-test.js 20                   # play Ghost Town headlessly for 20 days (balance check)
 node tools/scan.js '{"mainDemand":4400}' exitShare 0.1,0.2,0.3   # sweep a parameter
 ```
 
